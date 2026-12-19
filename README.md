@@ -20,7 +20,7 @@ A personal blog based on [Rin](https://github.com/openRin/Rin) (Cloudflare Worke
 
 - **密码存储**：管理员密码改为加盐 HMAC-SHA256。旧的无盐 SHA-256 哈希在下次登录成功后自动升级。
 - **登录与评论限流**：按客户端限制登录尝试和评论提交频率（评论默认 10 分钟 8 条）。
-- **评论审核**：游客评论默认进入待审核，管理员通过后才公开；访客看不到别人的邮箱；游客填写的网址只接受 http/https。
+- **评论审核**：游客和普通登录用户的评论都要管理员审核通过后才公开。访客看不到别人的邮箱，游客填写的网址只接受 http/https。
 - **CORS 收紧**：上游对任意来源放行带凭据的跨域请求；这里只放行 `FRONTEND_URL` 配置的地址，同源部署不受影响。
 - **安全响应头**：所有响应统一加上 CSP、`X-Frame-Options`、`X-Content-Type-Options`、`Referrer-Policy`。
 - **上传限制**：只接受 png / jpeg / gif / webp / avif，单个文件不超过 5 MB。
@@ -31,7 +31,7 @@ A personal blog based on [Rin](https://github.com/openRin/Rin) (Cloudflare Worke
 
 - 首页顶部新增个人名片：显示名称、副名称和社交链接（小红书、B 站、GitHub、邮箱、微信二维码），在后台“设置”里填写，留空就不显示。
 - 置顶文章可以排序：后台可上移、下移、取消置顶；首页按顺序展示置顶区，普通列表里不再重复出现置顶文章。
-- 新增接口：`GET /feed/pinned`、`POST /feed/pinned/order`、`GET /feed?pinned=exclude`。
+- 新增接口：`GET /api/feed/pinned`、`POST /api/feed/pinned/order`、`GET /api/feed?pinned=exclude`。调整顺序时传完整的置顶文章 ID 列表，没列出的文章会取消置顶。
 
 ### 其他
 
@@ -41,7 +41,7 @@ A personal blog based on [Rin](https://github.com/openRin/Rin) (Cloudflare Worke
 
 ### 发布工具（`tools/`）
 
-在本地写文章，用命令行发布到博客。每次都先生成本地预览，确认后才写入博客；重复发布会更新原文章而不是新建；图片自动上传到 R2。
+在本地写文章，用命令行发布到博客。先用 `check` 生成本地预览，`publish` 不加 `--yes` 只显示发布计划。再次发布同一篇文章会更新原文，内容没变就跳过，图片自动上传到 R2。
 
 | 工具 | 用途 | 文档 |
 |---|---|---|
@@ -51,11 +51,13 @@ A personal blog based on [Rin](https://github.com/openRin/Rin) (Cloudflare Worke
 ```bash
 export RIN_SITE=https://blog.example.com   # 你的博客地址
 bun run obsidian doctor                     # 检查环境
-bun run obsidian check   <笔记名>           # 生成预览
-bun run obsidian publish <笔记名> --yes     # 发布
+bun run obsidian check   "笔记名"           # 生成预览
+bun run obsidian publish "笔记名" --yes     # 发布
 ```
 
-这两个工具目前依赖 macOS：用 `sips` 转换图片，默认从钥匙串读取管理员账号（也可以用环境变量 `ADMIN_USERNAME` / `ADMIN_PASSWORD`）。
+两个工具默认公开发布。加 `--draft` 发草稿，`--unlisted` 不在首页列出。要更新以前手动发过的文章，加 `--feed-id 文章ID` 关联即可。
+
+这两个工具目前依赖 macOS：用 `sips` 转换图片，默认从钥匙串读取管理员账号（也可以用环境变量 `ADMIN_USERNAME` / `ADMIN_PASSWORD`）。从语雀拉取文档还需要 `YUQUE_TOKEN`。
 
 ## 用 AI Agent 部署（推荐）
 
@@ -78,9 +80,13 @@ bun run obsidian publish <笔记名> --yes     # 发布
 ```bash
 git clone https://github.com/HUA1255/rin-plus.git && cd rin-plus
 bun install
-cp .env.example .env.local   # 按注释填写
-bun run dev                  # 本地开发，默认 http://localhost:11498
+cp .env.example .env.local   # 先填好下面几项
+bun run dev                  # 打开 http://localhost:11498，API 转发到 11499
 ```
+
+本地开发时，先在 `.env.local` 里取消 `NAME`、`AVATAR` 的注释并填好，再填 `RIN_GITHUB_CLIENT_ID`、`RIN_GITHUB_CLIENT_SECRET` 和 `JWT_SECRET`。模板里把 GitHub 登录标成可选，`bun run dev` 启动时仍会检查这两项。
+
+图片存储用 R2 绑定时，加一行 `R2_BUCKET_NAME=你的存储桶名`。用 S3 接口时，填 `S3_ENDPOINT`、`S3_BUCKET`、`S3_ACCESS_KEY_ID` 和 `S3_SECRET_ACCESS_KEY`。
 
 与 Rin 不同的配置：
 
@@ -92,7 +98,7 @@ bun run dev                  # 本地开发，默认 http://localhost:11498
 
 ## 已知限制
 
-- 后台还没有审核评论的界面。游客评论默认待审，目前需要管理员调用 `PATCH /api/comment/:id`（请求体 `{"approved": true}`）来通过。
+- 后台还没有审核评论的界面。管理员可以用 `GET /api/comment/:feed` 按文章 ID 查看全部评论，再用 `PATCH /api/comment/:id` 按评论 ID 审核通过（请求体 `{"approved": true}`）。
 - 发布工具只在 macOS 上测试过。
 
 ## 反馈与贡献
